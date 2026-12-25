@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>लाइव माइक — Live Mic</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+  :root{ --bg:#000; --fg:#fff; --panel:#151515; --line:#ffd400; --focus:#00e5ff; --warn:#ff3b30; --ok:#00e676; }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    background:var(--bg); color:var(--fg);
+    font-family:system-ui,-apple-system,"Noto Sans Devanagari","Segoe UI",Roboto,sans-serif;
+    font-size:21px; line-height:1.35;
+    padding:14px 14px calc(26px + env(safe-area-inset-bottom));
+    -webkit-text-size-adjust:100%;
+  }
+  h1{font-size:27px; margin:0 0 4px; letter-spacing:.2px}
+  h1 small{display:block; font-size:16px; font-weight:500; color:#bdbdbd; letter-spacing:0}
+  #status{
+    margin:10px 0 12px; padding:12px 14px; border-radius:14px;
+    background:var(--panel); border:3px solid #3a3a3a;
+    font-size:22px; font-weight:700; min-height:62px;
+  }
+  #status.on{border-color:var(--ok)}
+  #status.clip{border-color:var(--warn); background:#2a0b0b}
+  #status.guard{border-color:#4aa3ff; background:#0b1a2a}
+  .meter{ height:30px; border:3px solid var(--line); border-radius:10px; background:#0a0a0a; overflow:hidden; margin:0 0 14px; }
+  #bar{ height:100%; width:0%; background:linear-gradient(90deg,#00e676 0%,#c6ff00 55%,#ffd400 78%,#ff3b30 100%); transition:width .06s linear; }
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+  button{
+    font:inherit; font-weight:800; color:var(--fg); background:#1c1c1c;
+    border:3px solid var(--line); border-radius:18px;
+    min-height:104px; padding:12px 10px; width:100%;
+    text-align:center; touch-action:manipulation; -webkit-tap-highlight-color:rgba(255,212,0,.25);
+  }
+  button span.en{display:block; font-size:15px; font-weight:600; color:#c9c9c9; margin-top:4px; letter-spacing:0}
+  button[aria-pressed="true"]{background:var(--line); color:#000}
+  button[aria-pressed="true"] span.en{color:#3a2f00}
+  button:active{transform:scale(.985)}
+  button:focus-visible{outline:6px solid var(--focus); outline-offset:3px}
+  #btnMic{grid-column:1 / -1; min-height:132px; font-size:26px; background:#123a1e; border-color:var(--ok)}
+  #btnMic[aria-pressed="true"]{background:#ff3b30; border-color:#ff3b30; color:#fff}
+  #btnMic[aria-pressed="true"] span.en{color:#ffe3e0}
+  #btnInfo{grid-column:1 / -1; min-height:88px; background:#101c2c; border-color:#4aa3ff}
+  #btnMute{grid-column:1 / -1; min-height:88px; background:#2a1a1a; border-color:#ff8a80}
+  .warn{ margin:16px 0 0; padding:12px 14px; border-radius:14px; background:#241a00; border:3px solid var(--line); font-size:18px; }
+  .warn b{color:var(--line)}
+  .tech{margin:12px 0 0; font-size:14px; color:#8f8f8f; word-break:break-word}
+  @media (max-width:380px){ .grid{grid-template-columns:1fr} button{min-height:96px} }
+  @media (prefers-reduced-motion:reduce){ #bar{transition:none} }
+</style>
+</head>
+<body>
+<h1>लाइव माइक<small>Live Mic — speak or sing, hear it at once</small></h1>
+
+<div id="status" role="status" aria-live="polite">mic बंद है। नीचे हरा बटन दबाओ।</div>
+
+<div class="meter" id="meter" aria-hidden="true"><div id="bar"></div></div>
+
+<div class="grid">
+  <button id="btnMic" type="button" aria-pressed="false" aria-label="माइक चालू करो, Start the microphone">
+    माइक चालू करो<span class="en">Start mic</span>
+  </button>
+  <button id="btnVolUp" type="button" aria-label="आवाज़ तेज़ करो, Louder">
+    आवाज़ तेज़<span class="en">Louder</span>
+  </button>
+  <button id="btnVolDown" type="button" aria-label="आवाज़ धीमी करो, Quieter">
+    आवाज़ धीमी<span class="en">Quieter</span>
+  </button>
+  <button id="btnMute" type="button" aria-pressed="false" aria-label="Mute, आवाज़ बंद करो">
+    mute<span class="en">Mute / unmute</span>
+  </button>
+  <button id="btnInfo" type="button" aria-label="देरी और सीटी की जानकारी सुनो, About the delay and the howl guard">
+    देरी की जानकारी सुनो<span class="en">Hear about the delay</span>
+  </button>
+</div>
+
+<div class="warn">
+  <b>सीटी से बचाव:</b> स्पीकर माइक के पास रखोगे तो सीटी जैसी तेज़ आवाज़ (howling) बनती है। ऐप खुद उसे पकड़ता है, आवाज़ तुरंत कम कर देता है और बहुत तेज़ आवाज़ को रोक देता है। फिर भी स्पीकर को माइक से दूर रखो।<br>
+  <b>देरी:</b> ब्लूटूथ स्पीकर में देरी होती है, यह ऐप उसे हटा नहीं सकता। तार वाला स्पीकर या फोन का अपना स्पीकर सबसे कम देरी देता है।
+</div>
+
+<p class="tech" id="tech" aria-hidden="true"></p>
+<noscript><p class="warn">इस पेज के लिए JavaScript चालू होना चाहिए।</p></noscript>
+
+<script>
+"use strict";
+(function () {
+  /* ================= spoken words: Hindi first, English when no Hindi voice ================= */
+  var TXT = {
+    start:    ["माइक चालू। अब बोलो या गाओ।",
+               "Mic on. Sing or speak now."],
+    startBt:  ["माइक चालू। ब्लूटूथ स्पीकर में थोड़ी देरी रहेगी, वह ब्लूटूथ की अपनी देरी है, ऐप उसे हटा नहीं सकता। अब गाओ।",
+               "Mic on. A Bluetooth speaker keeps a little delay; that delay belongs to Bluetooth, the app cannot remove it. Sing now."],
+    stop:     ["माइक बंद।", "Mic off."],
+    up:       ["आवाज़ तेज़, स्तर %n।", "Louder, level %n."],
+    down:     ["आवाज़ धीमी, स्तर %n।", "Quieter, level %n."],
+    max:      ["आवाज़ पूरी तेज़, स्तर %n।", "Full volume, level %n."],
+    min:      ["आवाज़ सबसे धीमी, स्तर %n।", "Lowest volume, level %n."],
+    muteOn:   ["आवाज़ बंद। माइक चालू है, पर सुनाई नहीं देगा।", "Muted. The mic stays on but you will not hear it."],
+    muteOff:  ["आवाज़ चालू, स्तर %n।", "Sound on, level %n."],
+    howl:     ["सीटी जैसी आवाज़ बन रही थी, इसलिए मैंने आवाज़ कुछ देर के लिए कम कर दी। स्पीकर को माइक से दूर रखो।",
+               "A howl was building up, so I turned the sound down for a moment. Keep the speaker away from the mic."],
+    loud:     ["आवाज़ बहुत तेज़ हो गई थी, इसलिए मैंने कुछ देर के लिए कम कर दी।",
+               "It got too loud, so I turned it down for a moment."],
+    info:     ["ब्लूटूथ स्पीकर में देरी होती है। यह ऐप उसे हटा नहीं सकता, यह ब्लूटूथ की अपनी देरी है। तार वाला स्पीकर या फोन का अपना स्पीकर लगाओ, उनमें देरी बहुत कम है। सीटी से भी ऐप खुद बचाता है: ज़ोर की आवाज़ आते ही वह आवाज़ कम कर देता है और कान को चोट नहीं पहुँचने देता।",
+               "A Bluetooth speaker adds delay. This app cannot remove it, the delay belongs to Bluetooth itself. Use a wired speaker or the phone's own speaker for far less delay. The app also protects your ears: when a howl builds up it turns the sound down at once."],
+    noMic:    ["माइक नहीं मिला। फोन की सेटिंग में माइक की अनुमति दो, फिर दोबारा दबाओ।",
+               "No microphone. Allow the microphone in your phone settings, then try again."],
+    insecure: ["यह पेज सुरक्षित कनेक्शन पर नहीं खुला है, इसलिए माइक नहीं चलेगा।",
+               "This page is not on a secure connection, so the mic cannot run."]
+  };
+
+  var LEVELS = [0.30, 0.45, 0.60, 0.75, 0.90, 1.10, 1.40, 1.80];
+  var START_LEVEL = 4;      /* 0.90 */
+  var CEILING = 0.90;       /* hard output ceiling: nothing can pass this */
+  var GUARD_DUCK = 0.03;    /* how far the guard cuts the sound */
+  var GUARD_HOLD_MS = 650;
+
+  var el = {
+    status: document.getElementById('status'),
+    bar: document.getElementById('bar'),
+    mic: document.getElementById('btnMic'),
+    mute: document.getElementById('btnMute'),
+    up: document.getElementById('btnVolUp'),
+    down: document.getElementById('btnVolDown'),
+    info: document.getElementById('btnInfo'),
+    tech: document.getElementById('tech')
+  };
+
+  /* audio nodes */
+  var ctx = null, stream = null, src = null;
+  var inAnalyser = null, levelGain = null, duckGain = null;
+  var notch1 = null, notch2 = null, comp = null, shaper = null, outAnalyser = null;
+  var inBuf = null, outBuf = null, fftBuf = null;
+
+  var live = false, muted = false, levelIdx = START_LEVEL;
+  var duck = { speech: false, guard: false };
+  var wakeLock = null, rafId = 0;
+  var speechLog = [];
+  var bluetoothTold = false, guardTold = false;
+  var lastTripAt = 0, lastClipWarnAt = 0;
+  var notchState = [];
+  var testTone = null;
+
+  /* ================= speech ================= */
+  var TTS = {
+    supported: (typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined'),
+    voices: [], voice: null, lang: 'hi-IN', hindi: false,
+    init: function () {
+      if (!this.supported) return;
+      var self = this;
+      var load = function () {
+        try { self.voices = window.speechSynthesis.getVoices() || []; } catch (e) { self.voices = []; }
+        self.pick();
+      };
+      load();
+      try { window.speechSynthesis.addEventListener('voiceschanged', load); } catch (e) {}
+      setTimeout(load, 400); setTimeout(load, 1500);
+    },
+    pick: function () {
+      var hi = this.voices.filter(function (v) { return /^hi/i.test(v.lang || ''); });
+      var en = this.voices.filter(function (v) { return /^en/i.test(v.lang || ''); });
+      if (hi.length) {
+        this.hindi = true; this.lang = 'hi-IN';
+        this.voice = hi.filter(function (v) { return /google|lekha|kalpana|swara|female/i.test(v.name); })[0] || hi[0];
+      } else if (en.length) {
+        this.hindi = false; this.lang = en[0].lang || 'en-IN';
+        this.voice = en.filter(function (v) { return /google/i.test(v.name); })[0] || en[0];
+      } else {
+        this.hindi = false; this.lang = 'en-IN'; this.voice = null;
+      }
+    },
+    useHindi: function () { return this.hindi; }
+  };
+  TTS.init();
+
+  function pick(pair, n) {
+    var t = TTS.useHindi() ? pair[0] : pair[1];
+    return (n === undefined || n === null) ? t : t.replace('%n', String(n));
+  }
+
+  function say(text, withDuck) {
+    if (!TTS.supported || !text) return;
+    speechLog.push(text);
+    var go = function () {
+      try {
+        var u = new SpeechSynthesisUtterance(text);
+        u.lang = TTS.lang;
+        try { if (TTS.voice) u.voice = TTS.voice; } catch (e) {}
+        u.rate = 1.0; u.pitch = 1.0; u.volume = 1.0;
+        var finished = false, started = false;
+        var done = function () { if (finished) return; finished = true; setDuck('speech', false); };
+        u.onstart = function () { started = true; };
+        u.onend = done; u.onerror = done;
+        if (withDuck) setDuck('speech', true);
+        window.speechSynthesis.speak(u);
+        setTimeout(done, 9000);
+        setTimeout(function () { if (!started) done(); }, 1600);
+      } catch (e) { setDuck('speech', false); }
+    };
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+        setTimeout(go, 90);
+      } else { go(); }
+    } catch (e) { go(); }
+  }
+
+  /* ================= ducking (speech + feedback guard share one gain) ================= */
+  function ramp(param, target, seconds) {
+    try {
+      var t = ctx.currentTime;
+      param.cancelScheduledValues(t);
+      param.setValueAtTime(param.value, t);
+      param.linearRampToValueAtTime(target, t + seconds);
+    } catch (e) { try { param.value = target; } catch (e2) {} }
+  }
+
+  function setDuck(kind, on) {
+    duck[kind] = on;
+    if (!duckGain) return;
+    var target = 1, rampTime = on ? 0.015 : 0.5;
+    if (duck.guard) { target = GUARD_DUCK; rampTime = on ? 0.008 : 0.9; }
+    else if (duck.speech) { target = 0.0001; rampTime = on ? 0.015 : 0.3; }
+    ramp(duckGain.gain, target, rampTime);
+  }
+
+  /* ================= status ================= */
+  function setStatus(text, cls) { el.status.textContent = text; el.status.className = cls || ''; }
+
+  function liveStatus() {
+    if (!live) return setStatus('mic बंद है', '');
+    if (muted) return setStatus('mic चालू है, पर mute है', '');
+    setStatus('mic चालू है — बोलो या गाओ', 'on');
+  }
+
+  /* ================= audio graph ================= */
+  function ensureContext() {
+    if (ctx) return ctx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) throw new Error('no-webaudio');
+    try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); }
+    return ctx;
+  }
+
+  function softClipCurve() {
+    var n = 4096, curve = new Float32Array(n), k = 1.8, norm = Math.tanh(k);
+    for (var i = 0; i < n; i++) {
+      var x = (i / (n - 1)) * 2 - 1;
+      curve[i] = (Math.tanh(k * x) / norm) * CEILING;
+    }
+    return curve;
+  }
+
+  function buildGraph() {
+    inAnalyser = ctx.createAnalyser(); inAnalyser.fftSize = 2048; inAnalyser.smoothingTimeConstant = 0.45;
+    levelGain = ctx.createGain(); levelGain.gain.value = 0.0001;
+    duckGain = ctx.createGain(); duckGain.gain.value = 1;
+
+    notch1 = ctx.createBiquadFilter(); notch1.type = 'peaking'; notch1.frequency.value = 1000; notch1.Q.value = 22; notch1.gain.value = 0;
+    notch2 = ctx.createBiquadFilter(); notch2.type = 'peaking'; notch2.frequency.value = 3000; notch2.Q.value = 22; notch2.gain.value = 0;
+    notchState = [{ node: notch1, lastHit: 0, freq: 0 }, { node: notch2, lastHit: 0, freq: 0 }];
+
+    comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -20; comp.knee.value = 8; comp.ratio.value = 4;
+    comp.attack.value = 0.003; comp.release.value = 0.15;
+
+    shaper = ctx.createWaveShaper();
+    shaper.curve = softClipCurve();
+    shaper.oversample = 'none';   /* no oversampling: it would add latency */
+
+    outAnalyser = ctx.createAnalyser(); outAnalyser.fftSize = 1024; outAnalyser.smoothingTimeConstant = 0.3;
+
+    src.connect(inAnalyser);
+    inAnalyser.connect(levelGain);
+    levelGain.connect(duckGain);
+    duckGain.connect(notch1);
+    notch1.connect(notch2);
+    notch2.connect(comp);
+    comp.connect(shaper);
+    shaper.connect(outAnalyser);
+    outAnalyser.connect(ctx.destination);
+
+    inBuf = new Float32Array(inAnalyser.fftSize);
+    outBuf = new Float32Array(outAnalyser.fftSize);
+    fftBuf = new Float32Array(inAnalyser.frequencyBinCount);
+  }
+
+  function constraints() {
+    return {
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1,
+        latency: { ideal: 0.01 },
+        sampleRate: { ideal: 48000 }
+      },
+      video: false
+    };
+  }
+
+  function startMic() {
+    if (!window.isSecureContext) {
+      setStatus('सुरक्षित कनेक्शन नहीं — माइक नहीं चलेगा', 'clip');
+      say(pick(TXT.insecure), false);
+      return Promise.resolve();
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('इस ब्राउज़र में माइक नहीं चल सकता', 'clip');
+      say(pick(TXT.noMic), false);
+      return Promise.resolve();
+    }
+    if (live) return Promise.resolve();
+    el.mic.disabled = true;
+    return navigator.mediaDevices.getUserMedia(constraints()).then(function (s) {
+      stream = s;
+      ensureContext();
+      if (ctx.state === 'suspended') ctx.resume();
+      src = ctx.createMediaStreamSource(stream);
+      buildGraph();
+      var t = ctx.currentTime;
+      levelGain.gain.setValueAtTime(0.0001, t);
+      levelGain.gain.linearRampToValueAtTime(muted ? 0.0001 : LEVELS[levelIdx], t + 0.05);
+      duckGain.gain.setValueAtTime(1, t);
+      duck.speech = false; duck.guard = false;
+      live = true;
+      el.mic.disabled = false;
+      el.mic.setAttribute('aria-pressed', 'true');
+      el.mic.innerHTML = 'माइक बंद करो<span class="en">Stop mic</span>';
+      el.mic.setAttribute('aria-label', 'माइक बंद करो, Stop the microphone');
+      setStatus('mic चालू है — बोलो या गाओ', 'on');
+      keepAwake();
+      startLoop();
+      reportTech();
+      if (!bluetoothTold) { bluetoothTold = true; say(pick(TXT.startBt), true); }
+      else { say(pick(TXT.start), true); }
+    }).catch(function (err) {
+      el.mic.disabled = false;
+      live = false;
+      setStatus('माइक नहीं मिला — अनुमति दो', 'clip');
+      reportTech(err && err.name ? String(err.name) : 'error');
+      say(pick(TXT.noMic), false);
+    });
+  }
+
+  function stopMic() {
+    live = false;
+    if (levelGain && ctx) ramp(levelGain.gain, 0.0001, 0.03);
+    setTimeout(function () {
+      try { if (src) src.disconnect(); } catch (e) {}
+      [inAnalyser, levelGain, duckGain, notch1, notch2, comp, shaper, outAnalyser].forEach(function (n) {
+        try { if (n) n.disconnect(); } catch (e) {}
+      });
+      try { if (stream) stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {}
+      src = null; inAnalyser = null; levelGain = null; duckGain = null;
+      notch1 = notch2 = comp = shaper = outAnalyser = null;
+      stream = null; notchState = [];
+      if (testTone) { try { testTone.stop(); } catch (e) {} testTone = null; }
+      el.bar.style.width = '0%';
+      if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+    }, 60);
+    el.mic.setAttribute('aria-pressed', 'false');
+    el.mic.innerHTML = 'माइक चालू करो<span class="en">Start mic</span>';
+    el.mic.setAttribute('aria-label', 'माइक चालू करो, Start the microphone');
+    setStatus('mic बंद है', '');
+    say(pick(TXT.stop), false);
+  }
+
+  function applyLevel(soft) {
+    if (!levelGain) return;
+    ramp(levelGain.gain, muted ? 0.0001 : LEVELS[levelIdx], soft ? 0.05 : 0.02);
+  }
+
+  /* ================= feedback guard ================= */
+  function peakOf(arr) {
+    var p = 0;
+    for (var i = 0; i < arr.length; i++) { var v = arr[i] < 0 ? -arr[i] : arr[i]; if (v > p) p = v; }
+    return p;
+  }
+
+  function rmsOf(arr) {
+    var s = 0;
+    for (var i = 0; i < arr.length; i++) s += arr[i] * arr[i];
+    return Math.sqrt(s / arr.length);
+  }
+
+  /* a narrow, steady, strong peak that keeps coming back at the same frequency
+     is the signature of a howl, not of singing (a sung note moves with vibrato) */
+  function findHowl(dtMs) {
+    if (!inAnalyser || !fftBuf) return null;
+    inAnalyser.getFloatFrequencyData(fftBuf);
+    var binHz = ctx.sampleRate / inAnalyser.fftSize;
+    var lo = Math.max(1, Math.floor(500 / binHz));
+    var hi = Math.min(fftBuf.length - 2, Math.floor(6000 / binHz));
+    var maxDb = -Infinity, maxBin = -1, i;
+    for (i = lo; i <= hi; i++) { if (fftBuf[i] > maxDb) { maxDb = fftBuf[i]; maxBin = i; } }
+    if (maxBin < 0) return null;
+    var near = [];
+    for (i = Math.max(lo, maxBin - 16); i <= Math.min(hi, maxBin + 16); i++) {
+      if (Math.abs(i - maxBin) > 3) near.push(fftBuf[i]);
+    }
+    near.sort(function (a, b) { return a - b; });
+    var median = near.length ? near[Math.floor(near.length / 2)] : -100;
+    var prominence = maxDb - median;
+    /* howl peaks are needle thin; a sung note with vibrato spreads over more bins */
+    var width = 1, i2;
+    for (i2 = maxBin - 1; i2 >= lo && fftBuf[i2] > maxDb - 12; i2--) width++;
+    for (i2 = maxBin + 1; i2 <= hi && fftBuf[i2] > maxDb - 12; i2++) width++;
+    var freq = maxBin * binHz;
+    var narrow = prominence > 14 && maxDb > -55 && width <= 5;
+    if (!narrow) { findHowl.ms = 0; findHowl.freq = 0; findHowl.startDb = 0; return null; }
+    if (findHowl.freq && Math.abs(freq - findHowl.freq) / findHowl.freq < 0.04) {
+      findHowl.ms = (findHowl.ms || 0) + dtMs;
+      findHowl.freq = findHowl.freq * 0.7 + freq * 0.3;
+    } else {
+      findHowl.ms = dtMs; findHowl.freq = freq; findHowl.startDb = maxDb;
+    }
+    /* a howl keeps climbing, or is already very loud; a steady sung note is neither */
+    var growing = maxDb - (findHowl.startDb || maxDb) > 2;
+    var veryLoud = maxDb > -20;
+    if (findHowl.ms > 380 && (growing || veryLoud)) return { freq: findHowl.freq, db: maxDb, prominence: prominence };
+    return null;
+  }
+
+  function engageNotch(freq, now) {
+    if (!notchState.length) return null;
+    var best = null;
+    for (var i = 0; i < notchState.length; i++) {
+      var s = notchState[i];
+      if (s.freq && Math.abs(s.freq - freq) / freq < 0.08) { best = s; break; }
+    }
+    if (!best) {
+      /* free notch, else the one that has been quiet longest */
+      var free = notchState.filter(function (s) { return !s.freq; })[0];
+      best = free || notchState.slice().sort(function (a, b) { return a.lastHit - b.lastHit; })[0];
+    }
+    best.freq = freq; best.lastHit = now;
+    var t = ctx.currentTime;
+    best.node.frequency.cancelScheduledValues(t);
+    best.node.frequency.setValueAtTime(best.node.frequency.value, t);
+    best.node.frequency.linearRampToValueAtTime(freq, t + 0.05);
+    best.node.gain.cancelScheduledValues(t);
+    best.node.gain.setValueAtTime(best.node.gain.value, t);
+    best.node.gain.linearRampToValueAtTime(-24, t + 0.05);
+    return best;
+  }
+
+  function releaseNotches(now) {
+    notchState.forEach(function (s) {
+      if (s.freq && now - s.lastHit > 1200) {
+        s.freq = 0;
+        var t = ctx.currentTime;
+        s.node.gain.cancelScheduledValues(t);
+        s.node.gain.setValueAtTime(s.node.gain.value, t);
+        s.node.gain.linearRampToValueAtTime(0, t + 0.3);
+      }
+    });
+  }
+
+  function guardTrip(reason) {
+    var now = Date.now();
+    /* the spoken explanation is owed the first time, whatever the cooldown */
+    if (reason === 'howl' && !guardTold) {
+      guardTold = true;
+      say(pick(TXT.howl), true);
+    } else if (reason === 'loud' && !guardTold && now - lastClipWarnAt > 8000) {
+      lastClipWarnAt = now;
+      say(pick(TXT.loud), true);
+    }
+    if (now - lastTripAt < 1200) return;
+    lastTripAt = now;
+    setDuck('guard', true);
+    setStatus(reason === 'howl' ? 'सीटी रोकी — आवाज़ कम की' : 'आवाज़ बहुत तेज़ थी — कम की', 'guard');
+    setTimeout(function () {
+      setDuck('guard', false);
+      setTimeout(function () { if (live && !duck.guard && !duck.speech) liveStatus(); }, 900);
+    }, GUARD_HOLD_MS);
+  }
+
+  /* ================= main loop: meter, howl detection, loudness guard ================= */
+  var lastFrame = 0, loudFrames = 0, lastTech = 0;
+  function startLoop() {
+    if (rafId) return;
+    var loop = function (ts) {
+      rafId = requestAnimationFrame(loop);
+      if (!live || !inAnalyser || !outAnalyser) return;
+      var dt = lastFrame ? Math.min(120, ts - lastFrame) : 16;
+      lastFrame = ts;
+
+      outAnalyser.getFloatTimeDomainData(outBuf);
+      var outPeak = peakOf(outBuf), outRms = rmsOf(outBuf);
+      el.bar.style.width = Math.min(100, Math.round(Math.sqrt(outRms) * 150)) + '%';
+
+      inAnalyser.getFloatTimeDomainData(inBuf);
+      var inPeak = peakOf(inBuf);
+
+      /* a howl: cut hard and put a notch on it */
+      var howl = findHowl(dt);
+      if (howl) {
+        engageNotch(howl.freq, Date.now());
+        guardTrip('howl');
+      } else {
+        releaseNotches(Date.now());
+      }
+
+      /* plain loudness guard on the raw input */
+      if (inPeak > 0.92) { loudFrames++; } else if (loudFrames > 0) { loudFrames--; }
+      if (loudFrames > 8) { loudFrames = 0; guardTrip('loud'); }
+
+      if (!live) return;
+      if (ts - lastTech > 1000) { lastTech = ts; reportTech(); }
+      if (!duck.guard && !duck.speech && muted === false && levelIdx > LEVELS.length - 2 && outPeak > 0.88) {
+        /* sitting right under the ceiling: warn once in a while, the limiter holds it */
+        if (Date.now() - lastClipWarnAt > 15000) {
+          lastClipWarnAt = Date.now();
+          say(pick(TXT.loud), true);
+        }
+      }
+    };
+    loop(performance.now());
+  }
+
+  /* ================= wake lock ================= */
+  function keepAwake() {
+    try {
+      if ('wakeLock' in navigator && navigator.wakeLock && navigator.wakeLock.request) {
+        navigator.wakeLock.request('screen').then(function (l) {
+          wakeLock = l;
+          l.addEventListener('release', function () { wakeLock = null; });
+        }).catch(function () {});
+      }
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && live && !wakeLock) keepAwake();
+  });
+
+  /* ================= tech readout ================= */
+  function reportTech(extra) {
+    var parts = [];
+    if (ctx) {
+      parts.push('rate ' + ctx.sampleRate);
+      if (typeof ctx.baseLatency === 'number') parts.push('base ' + Math.round(ctx.baseLatency * 1000) + 'ms');
+      if (typeof ctx.outputLatency === 'number') parts.push('out ' + Math.round(ctx.outputLatency * 1000) + 'ms');
+    }
+    if (stream) {
+      try {
+        var s = stream.getAudioTracks()[0].getSettings();
+        parts.push('echoCancel ' + s.echoCancellation + ' · noiseSupp ' + s.noiseSuppression + ' · autoGain ' + s.autoGainControl);
+      } catch (e) {}
+    }
+    var nf = notchState.filter(function (s) { return s.freq; }).map(function (s) { return Math.round(s.freq) + 'Hz'; });
+    if (nf.length) parts.push('notch ' + nf.join('+'));
+    if (extra) parts.push(extra);
+    el.tech.textContent = parts.join(' · ');
+  }
+
+  /* ================= buttons ================= */
+  el.mic.addEventListener('click', function () { if (live) stopMic(); else startMic(); });
+
+  el.mute.addEventListener('click', function () {
+    muted = !muted;
+    el.mute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    applyLevel(false);
+    if (muted) { setStatus('mute — आवाज़ बंद', ''); say(pick(TXT.muteOn), live); }
+    else { liveStatus(); say(pick(TXT.muteOff, levelIdx + 1), live); }
+  });
+
+  el.up.addEventListener('click', function () {
+    if (levelIdx >= LEVELS.length - 1) { say(pick(TXT.max, LEVELS.length), live); return; }
+    levelIdx++;
+    if (!muted) applyLevel(false);
+    setStatus('आवाज़ तेज़ — स्तर ' + (levelIdx + 1) + ' / ' + LEVELS.length, live ? 'on' : '');
+    say(pick(TXT.up, levelIdx + 1), live);
+  });
+
+  el.down.addEventListener('click', function () {
+    if (levelIdx <= 0) { say(pick(TXT.min, 1), live); return; }
+    levelIdx--;
+    if (!muted) applyLevel(false);
+    setStatus('आवाज़ धीमी — स्तर ' + (levelIdx + 1) + ' / ' + LEVELS.length, live ? 'on' : '');
+    say(pick(TXT.down, levelIdx + 1), live);
+  });
+
+  el.info.addEventListener('click', function () {
+    setStatus('देरी और सीटी की जानकारी', '');
+    say(pick(TXT.info), live);
+  });
+
+  /* first touch unlocks speech on strict browsers */
+  function unlockSpeech() {
+    if (!TTS.supported || unlockSpeech.done) return;
+    unlockSpeech.done = true;
+    try {
+      window.speechSynthesis.resume();
+      var u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0; u.rate = 2;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+  document.addEventListener('pointerdown', unlockSpeech, { passive: true });
+
+  if (!window.isSecureContext) setStatus('सुरक्षित कनेक्शन (https) नहीं — माइक नहीं चलेगा', 'clip');
+  reportTech();
+
+  /* ================= inspection hooks (used by the build's automated checks) ================= */
+  window.__micTest = function () {
+    var out = { live: live, muted: muted, levelIdx: levelIdx, levelGainTarget: LEVELS[levelIdx] };
+    if (ctx) {
+      out.ctxState = ctx.state;
+      out.baseLatency = typeof ctx.baseLatency === 'number' ? ctx.baseLatency : null;
+      out.sampleRate = ctx.sampleRate;
+    }
+    if (levelGain) out.levelGain = levelGain.gain.value;
+    if (duckGain) out.duckGain = duckGain.gain.value;
+    out.duck = { speech: duck.speech, guard: duck.guard };
+    if (outAnalyser && outBuf) { out.outPeak = peakOf(outBuf); out.outRms = rmsOf(outBuf); }
+    if (inAnalyser && inBuf) out.inPeak = peakOf(inBuf);
+    out.notches = notchState.map(function (s) { return { freq: Math.round(s.freq), gain: s.node.gain.value, q: s.node.Q.value }; });
+    out.compReduction = comp ? comp.reduction : null;
+    out.ceiling = CEILING;
+    out.tracks = stream ? stream.getAudioTracks().length : 0;
+    try { out.settings = stream ? stream.getAudioTracks()[0].getSettings() : null; } catch (e) { out.settings = null; }
+    out.ttsSupported = TTS.supported; out.ttsHindi = TTS.hindi; out.ttsVoice = TTS.voice ? TTS.voice.name : null;
+    out.speechLog = speechLog.slice();
+    out.status = el.status.textContent;
+    return out;
+  };
+  /* feed a test tone straight into the detector, never to the speaker */
+  window.__micTestTone = function (freq, on) {
+    if (!ctx || !inAnalyser) return false;
+    if (!on) { if (testTone) { try { testTone.stop(); } catch (e) {} testTone = null; } return true; }
+    if (testTone) { try { testTone.stop(); } catch (e) {} }
+    testTone = ctx.createOscillator();
+    testTone.type = 'sine';
+    testTone.frequency.value = freq;
+    var g = ctx.createGain(); g.gain.value = 0.5;
+    testTone.connect(g); g.connect(inAnalyser);
+    testTone.start();
+    return true;
+  };
+})();
+</script>
+</body>
+</html>
